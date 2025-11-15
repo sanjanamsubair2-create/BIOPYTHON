@@ -1,0 +1,181 @@
+!pip install biopython
+!pip install nglview
+import nglview
+from Bio.PDB import PDBList, PDBParser, PDBIO
+from Bio import Phylo, motifs
+from Bio.Seq import Seq
+import matplotlib.pyplot as plt
+from io import StringIO
+from collections import Counter
+
+# Newick format phylogenetic tree
+newick_tree = """(sp|P25189.1|MYP0_HUMAN:0.0211694,(sp|P06907.1|MYP0_RAT:0,pdb|3PQR|A:0):0.0211694);"""
+
+# Species mapping
+species_map = {
+    'sp|P25189.1|MYP0_HUMAN': 'Homo sapiens (Human)',
+    'sp|P06907.1|MYP0_RAT': 'Rattus norvegicus (Rat)',
+    'pdb|3PQR|A': 'Myelin P0 - Structure'
+}
+
+print("="*70)
+print("PHYLOGENETIC TREE ANALYSIS")
+print("="*70)
+
+# Parse and rename tree
+tree = Phylo.read(StringIO(newick_tree), "newick")
+for terminal in tree.get_terminals():
+    if terminal.name in species_map:
+        terminal.name = species_map[terminal.name]
+
+print("\nTree structure:")
+Phylo.draw_ascii(tree)
+
+# Visualize tree
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16, 6))
+
+plt.sca(ax1)
+Phylo.draw(tree, axes=ax1, do_show=False, show_confidence=False)
+ax1.set_title('Phylogenetic Tree (Rectangular)', fontsize=14, fontweight='bold', pad=20)
+ax1.set_xlabel('Evolutionary Distance', fontsize=11)
+
+plt.sca(ax2)
+Phylo.draw(tree, axes=ax2, do_show=False, show_confidence=False)
+ax2.set_title('Phylogenetic Tree (Radial View)', fontsize=14, fontweight='bold', pad=20)
+ax2.axis('off')
+
+plt.tight_layout()
+plt.savefig('phylogeny_3pqr.png', dpi=300, bbox_inches='tight')
+print("\nPhylogenetic tree saved as 'phylogeny_3pqr.png'")
+plt.show()
+
+# Branch lengths
+print("\nBranch Lengths (Evolutionary Distance):")
+for terminal in tree.get_terminals():
+    distance = tree.distance(tree.root, terminal)
+    print(f"  {terminal.name}: {distance:.6f}")
+
+print("\n" + "="*70)
+print("PROTEIN STRUCTURE ANALYSIS - PDB ID: 3PQR")
+print("="*70)
+
+# Download PDB structure
+pdb_id = "3PQR"
+print(f"\nDownloading PDB structure: {pdb_id}...")
+pdbl = PDBList()
+pdb_file = pdbl.retrieve_pdb_file(pdb_id, file_format='pdb', pdir='.')
+print(f"Structure downloaded: {pdb_file}")
+
+# Parse structure
+parser = PDBParser(QUIET=True)
+structure = parser.get_structure(pdb_id, pdb_file)
+
+# Get structure statistics
+print(f"\nStructure ID: {pdb_id}")
+print(f"Number of models: {len(structure)}")
+
+chain_sequences = {}
+aa_dict = {
+    'ALA': 'A', 'CYS': 'C', 'ASP': 'D', 'GLU': 'E', 'PHE': 'F',
+    'GLY': 'G', 'HIS': 'H', 'ILE': 'I', 'LYS': 'K', 'LEU': 'L',
+    'MET': 'M', 'ASN': 'N', 'PRO': 'P', 'GLN': 'Q', 'ARG': 'R',
+    'SER': 'S', 'THR': 'T', 'VAL': 'V', 'TRP': 'W', 'TYR': 'Y'
+}
+
+residue_count = 0
+atom_count = 0
+
+for model in structure:
+    print(f"\nModel {model.id}:")
+    for chain in model:
+        chain_residues = len(list(chain.get_residues()))
+        chain_atoms = len(list(chain.get_atoms()))
+        residue_count += chain_residues
+        atom_count += chain_atoms
+
+        # Extract sequence
+        sequence = ""
+        for residue in chain:
+            if residue.id[0] == ' ':
+                sequence += aa_dict.get(residue.resname, 'X')
+
+        if sequence:
+            chain_sequences[f"{model.id}_{chain.id}"] = sequence
+
+        print(f"  Chain {chain.id}: {chain_residues} residues, {chain_atoms} atoms")
+
+print(f"\nTotal: {residue_count} residues, {atom_count} atoms")
+
+# Display sequences
+print("\n" + "="*70)
+print("EXTRACTED PROTEIN SEQUENCES")
+print("="*70)
+for chain_id, seq in chain_sequences.items():
+    print(f"\nChain {chain_id}:")
+    print(f"  Length: {len(seq)} residues")
+    print(f"  Sequence: {seq}")
+
+# Display 50 atom coordinates
+print("\n" + "="*70)
+print("ATOM COORDINATES (First 50 atoms)")
+print("="*70)
+
+print(f"\n{'Atom':<8} {'Residue':<8} {'Chain':<6} {'X':>10} {'Y':>10} {'Z':>10}")
+print("-" * 60)
+
+displayed = 0
+for model in structure:
+    for chain in model:
+        for residue in chain:
+            for atom in residue:
+                if displayed >= 50:
+                    break
+                coord = atom.get_coord()
+                print(f"{atom.get_name():<8} {residue.get_resname():<8} {chain.id:<6} "
+                      f"{coord[0]:>10.3f} {coord[1]:>10.3f} {coord[2]:>10.3f}")
+                displayed += 1
+            if displayed >= 50:
+                break
+        if displayed >= 50:
+            break
+    if displayed >= 50:
+        break
+
+# Motif analysis
+if chain_sequences:
+    print("\n" + "="*70)
+    print("MOTIF ANALYSIS")
+    print("="*70)
+
+    longest_chain = max(chain_sequences.keys(), key=lambda k: len(chain_sequences[k]))
+    protein_sequence = chain_sequences[longest_chain]
+
+    print(f"\nAnalyzing chain: {longest_chain} ({len(protein_sequence)} amino acids)")
+
+    # Amino acid composition
+    aa_composition = Counter(protein_sequence)
+    print(f"\n{'AA':<4} {'Count':<8} {'%':<8} {'Bar'}")
+    print("-" * 50)
+    for aa, count in sorted(aa_composition.items(), key=lambda x: x[1], reverse=True)[:10]:
+        percentage = (count / len(protein_sequence)) * 100
+        bar = '█' * int(percentage / 2)
+        print(f"{aa:<4} {count:<8} {percentage:>5.1f}%   {bar}")
+
+# Save processed structure
+output_filename = f"{pdb_id}_processed.pdb"
+io = PDBIO()
+io.set_structure(structure)
+io.save(output_filename)
+print(f"\nProcessed structure saved to: {output_filename}")
+
+# 3D Visualization
+print("\n" + "="*70)
+print("3D STRUCTURE VISUALIZATION")
+print("="*70)
+print("\nLoading 3D structure...")
+from google.colab import output
+output.enable_custom_widget_manager()
+view = nglview.show_file(pdb_file)
+view.add_cartoon(color='spectrum')
+
+view
